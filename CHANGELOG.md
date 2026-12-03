@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-03)
 - `FinancialsDataSchema` gains seven optional statement columns: `revenue`, `operating_income`, `cash`,
   `current_assets`, `current_liabilities`, `capex`, `depreciation_amortization`. Data without them still
   passes; when present they must be floats and may be empty. `generate_financial_dummy_data` fills them.
