@@ -1,3 +1,4 @@
+"""PriceDataSchema: daily prices, one row per date and ticker (date in UTC, price > 0, volume >= 0)."""
 import pandas as pd
 import pandera.pandas as pa
 from pandera.typing import Series

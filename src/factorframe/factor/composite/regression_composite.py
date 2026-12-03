@@ -1,3 +1,4 @@
+"""RegressionCompositeFactor: sub-factors combined by a rolling linear regression on `return`."""
 import pandas as pd
 from pandas import DataFrame
 from sklearn.linear_model import LinearRegression
@@ -54,6 +55,10 @@ class RegressionCompositeFactor(CompositeFactor):
         return self._memory
 
     def calculate(self, data: DataFrame) -> DataFrame:
+        """Fits on the previous factor_memory dates and scores the next 4 dates, stepping 4 dates at a time.
+
+        Raises if a window or a scoring block is empty. standardize and min_periods_buffer are stored
+        but not used yet."""
         unique_dates = list(data["date"].drop_duplicates().sort_values().reset_index(drop=True))
         cols_to_drop = [col for col in ["ticker", "date", "return"] if col in data.columns]
         feature_cols = [c for c in data.columns if c not in cols_to_drop]

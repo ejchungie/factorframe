@@ -1,3 +1,5 @@
+"""Metrics: performance of a backtest's output (date, ticker, price, weight): total return,
+annualized volatility, Sharpe ratio, max drawdown; daily equity curve; per-ticker statistics."""
 from datetime import date
 from typing import TypedDict
 import numpy as np
@@ -7,6 +9,7 @@ from pandera.typing import DataFrame, Series
 from factorframe.utils.data_processor import DataProcessor
 
 class MetricsInputSchema(pa.DataFrameModel):
+    """Metrics' input: Backtest's output (extra columns allowed)."""
     date: Series[pa.Date] = pa.Field(coerce=True)
     ticker: Series[str] = pa.Field(coerce=True)
     price: Series[float] = pa.Field(gt=0, coerce=True)
@@ -23,12 +26,18 @@ class MetricsResult(TypedDict):
     max_drawdown: float
 
 class Metrics(object):
+    """Portfolio statistics from daily prices and weights.
+
+    risk_free_rate: yearly rate for the Sharpe ratio. periods_per_year: 252 for daily rows."""
     def __init__(self, risk_free_rate: float = 0.0, periods_per_year: int = 252):
         self.risk_free_rate = risk_free_rate
         self.periods_per_year = periods_per_year
 
     @pa.check_types
     def calculate(self, data: pd.DataFrame) -> MetricsResult:
+        """Daily return = sum of weight x the ticker's price change; equity curve starts at 1.0.
+
+        Returns total_return, annualized_volatility, sharpe_ratio and max_drawdown (negative or 0)."""
         # Step 1: Calculate daily asset returns safely
         df = data.sort_values(["ticker", "date"]).copy()
         df["asset_return"] = df.groupby("ticker")["price"].pct_change()
@@ -76,6 +85,7 @@ class Metrics(object):
         }
 
     def portfolio(self,data:pd.DataFrame) -> pd.DataFrame:
+        """Daily rows: weighted_return and equity_curve (cumulative return, 0 = flat); the first date is dropped."""
         df = data.sort_values(["ticker", "date"]).copy()
         df["asset_return"] = df.groupby("ticker")["price"].pct_change()
         
