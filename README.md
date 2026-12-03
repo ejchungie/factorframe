@@ -12,7 +12,7 @@ Status: early (0.x); the API can change between minor versions. MIT licence. Pyt
 pip install factorframe
 ```
 
-From source: `pip install git+https://github.com/ejchungie/factorframe.git@v0.1.1`.
+From source: `pip install git+https://github.com/ejchungie/factorframe.git@v0.2.0`.
 
 ## Quickstart
 
@@ -78,6 +78,10 @@ flowchart LR
 Rules that hold everywhere:
 - Dates are UTC timestamps at midnight (`DataProcessor.to_utc_date` makes them).
 - Tickers match `^[A-Z0-9.-]+$`.
+- Financial rows need date, ticker, total_equity, total_assets, total_liabilities, gross_profit (may be
+  empty), net_income, operating_cash_flow, market, earnings_per_share (may be empty), price and volume.
+  Optional, may be left out or empty: revenue, operating_income, cash, current_assets,
+  current_liabilities, capex, depreciation_amortization.
 - A rebalance period is a calendar year plus the `TimeFrame` (week, month, quarter or year). Weights are
   set once per period and apply to every price row in it.
 - `factor_delay` shifts a value forward that many rows per ticker, so it is used only once it would
