@@ -1,0 +1,98 @@
+from datetime import date
+import numpy as np
+import pandas as pd
+import pytest
+from factorframe.backtest.backtest import Backtest
+from factorframe.portfolio.factor_portfolio import FactorPortfolio
+from factorframe.metric.metric import Metrics
+from factorframe.utils.data_processor import DataProcessor
+from factorframe.portfolio.weighting import WeightingType
+from factorframe.portfolio.allocation_type import AllocationType
+from factorframe.utils.timeframe import TimeFrame
+
+@pytest.fixture
+def raw_quarterly_factors():
+    """
+    Simulates fundamental factor data updated once at the start of the quarter.
+    - Dates are unparsed strings mapping to the same effective UTC day.
+    """
+    data = pd.DataFrame({
+        "date": [
+            "2026-01-02", 
+            "2026-01-02"
+        ],
+        "ticker": ["AAPL", "MSFT"],
+        "factor": [1.0, 1.0]
+    })
+    return DataProcessor.to_utc_date(data)
+
+
+@pytest.fixture
+def raw_daily_market_feed():
+    """
+    Simulates a raw market price feed spanning multiple days.
+    - Day 1: Base prices ($100 and $200).
+    - Day 2: AAPL rises 10% ($110), MSFT drops 10% ($180) -> Net Return = 0%.
+    - Day 3: AAPL drops 20% ($88), MSFT flat ($180) -> Net Return = -10%.
+    """
+    data = pd.DataFrame({
+        "date": [
+            "2026-01-02", "2026-01-02",  
+            "2026-01-03", "2026-01-03",  
+            "2026-01-04", "2026-01-04"   
+        ],
+        "ticker": ["AAPL", "MSFT", "AAPL", "MSFT", "AAPL", "MSFT"],
+        "price": [100.0, 200.0, 110.0, 180.0, 88.0, 180.0],
+        "volume": [100.0, 200.0, 110.0, 180.0, 88.0, 180.0]
+    })
+    return DataProcessor.to_utc_date(data)
+
+def test_end_to_end_backtest_pipeline(raw_daily_market_feed,raw_quarterly_factors):
+    """
+    INTEGRATION TEST: Verifies that data smoothly cycles through the entire ecosystem:
+    DataProcessor -> FactorPortfolio -> Backtest Engine -> PerformanceMetrics.
+    """
+
+    raw_factors = raw_quarterly_factors[["date", "ticker", "factor"]].copy()
+    raw_prices = raw_daily_market_feed[["date", "ticker", "price","volume"]].copy()
+
+    # Convert mixed timezone string columns to standardized clean UTC date objects
+    cleaned_factors = DataProcessor.to_utc_date(raw_factors, date_column="date")
+    cleaned_prices = DataProcessor.to_utc_date(raw_prices, date_column="date")
+    
+    # Validate alignments are preserved through processing
+    assert len(cleaned_factors) == 2
+    assert len(cleaned_prices) == 6
+
+    portfolio = FactorPortfolio(
+        timeframe=TimeFrame.QUARTER, 
+        weighting=WeightingType.EQUAL,
+        allocation=AllocationType.INDEXING     
+    )
+    
+    # Mount portfolio rules inside our general universal execution engine
+    recommendations = portfolio.calculate(cleaned_factors)
+    engine = Backtest(portfolio)
+    backtest_output = engine.execute(cleaned_factors, cleaned_prices)
+    
+    assert "weight" in backtest_output.columns
+    assert "weight" in recommendations.columns
+    assert backtest_output.index.size == 6
+    assert np.allclose(backtest_output["weight"], 0.50)
+    
+    if "close" in backtest_output.columns:
+        performance_ready_df = backtest_output.rename(columns={"close": "price"})
+    else:
+        performance_ready_df = backtest_output
+    metrics_calculator = Metrics(risk_free_rate=0.0, periods_per_year=252)
+    final_report = metrics_calculator.calculate(performance_ready_df)
+    
+    # Check that output maps cleanly to our defined TypedDict shape
+    assert isinstance(final_report, dict)
+    assert "total_return" in final_report
+    assert "max_drawdown" in final_report
+    assert "annualized_volatility" in final_report
+    assert "sharpe_ratio" in final_report
+    
+    assert np.isclose(final_report["total_return"], -0.10)
+    assert np.isclose(final_report["max_drawdown"], -0.10)
