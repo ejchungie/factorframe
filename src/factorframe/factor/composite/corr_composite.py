@@ -1,9 +1,13 @@
+"""CorrCompositeFactor: sub-factors weighted by their trailing correlation with `return`, then averaged."""
 import pandas as pd
 from pandas import DataFrame
 from factorframe.utils.timeframe import TimeFrame
 from factorframe.factor.composite.composite_factor import CompositeFactor
 
 class CorrCompositeFactor(CompositeFactor):
+    """For each date after the first factor_memory dates: each sub-factor is multiplied by its
+    correlation with `return` over the previous factor_memory dates, then the columns are averaged.
+    A correlation counts as 0 with fewer rows than tickers, zero variance, or |corr| < 0.0005."""
     def __init__(self,timeframe: TimeFrame, delay:int, memory:int):
         super().__init__(timeframe)
         self._memory = memory

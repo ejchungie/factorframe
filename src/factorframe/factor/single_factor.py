@@ -1,9 +1,14 @@
+"""SingleFactor: base class for a factor computed from one dataset (financial statements by default)."""
 from abc import ABC, abstractmethod
 from pandas import DataFrame
 import pandera.pandas as pa
 from factorframe.factor.base_factor import BaseFactor
 from factorframe.data_definitions.financials import FinancialsDataSchema
 class SingleFactor(BaseFactor,ABC):
+    """Subclass it: set name, timeframe, factor_delay and factor_memory, and write factor_calculations.
+
+    calculate() validates the input against dependency_schema (FinancialsDataSchema unless
+    overridden), sorts by ticker and date, applies factor_shift, then calls factor_calculations."""
 
         
     @property
@@ -19,6 +24,7 @@ class SingleFactor(BaseFactor,ABC):
         return self.dependency_schema.validate(data)
 
     def factor_shift(self,data:DataFrame) -> DataFrame:
+        """Moves each row's date forward by factor_delay rows of the same ticker (the last rows get NaT)."""
         data["date"] = data.groupby("ticker")["date"].shift(-self.factor_delay)
         return data
 
@@ -30,4 +36,5 @@ class SingleFactor(BaseFactor,ABC):
     
     @abstractmethod
     def factor_calculations(self,data:DataFrame) -> DataFrame:
+        """Your formula: take the shifted rows, return date, ticker, factor."""
         ...

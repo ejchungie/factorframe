@@ -1,3 +1,7 @@
+"""Weighting functions and WeightingType, the enum that names them.
+
+Each function takes (group columns, data) and returns data plus a `weight` column that sums
+to 1 within each group. Add a weighting: write the function, add an enum member."""
 from enum import Enum, unique
 from typing import Callable
 import pandas as pd
@@ -34,6 +38,7 @@ def factor_weighting(cols, data) -> pd.DataFrame:
 
 @unique
 class WeightingType(Enum):
+    """EQUAL: 1/n per ticker. FACTOR: proportional to the factor's percentile rank (long only)."""
     EQUAL = ("equal", equal_weighting)
     FACTOR = ("factor", factor_weighting)
 
