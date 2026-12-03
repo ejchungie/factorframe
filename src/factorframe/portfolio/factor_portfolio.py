@@ -1,3 +1,4 @@
+"""FactorPortfolio: turns factor rows into portfolio weights per rebalance period."""
 from abc import ABC, abstractmethod
 from pandas import DataFrame
 from factorframe.utils.data_processor import DataProcessor as dp
@@ -8,7 +9,8 @@ from factorframe.portfolio.allocation_type import AllocationType
 
 class FactorPortfolio(BasePortfolio):
     """
-    An implementation of BasePortfolio representing a benchmark index portfolio.
+    Weights factor rows: rows of one rebalance period (year + timeframe) and allocation group share
+    one set of weights, computed by the weighting.
     """
     
     def __init__(
@@ -33,7 +35,7 @@ class FactorPortfolio(BasePortfolio):
 
     @property
     def allocation(self) -> AllocationType:
-        """Returns the asset weighting strategy type used."""
+        """Returns how rows are grouped for weighting (AllocationType)."""
         return self._allocation
     
     def _weight_groups(self) -> list:
@@ -43,6 +45,9 @@ class FactorPortfolio(BasePortfolio):
         return ["year", self._timeframe.value, *others]
 
     def calculate(self, data:DataFrame) -> DataFrame:
+        """Factor rows (date, ticker, factor [, group]) to weights per period and allocation group.
+
+        Returns PortfolioSchema rows. If the result fails the schema, prints the error and returns None."""
         result = self.weighting.calculate(self._weight_groups(), dp.extract_calendar_horizons(data))
         drops = [col for col in result.columns if col not in PortfolioSchema.to_schema().columns.keys()]
         for drop in drops:
