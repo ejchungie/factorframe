@@ -1,9 +1,11 @@
+"""MeanCompositeFactor: the plain average of the sub-factor columns, row by row."""
 import pandas as pd
 from pandas import DataFrame
 from factorframe.utils.timeframe import TimeFrame
 from factorframe.factor.composite.composite_factor import CompositeFactor
 
 class MeanCompositeFactor(CompositeFactor):
+    """factor = mean of every column except date, ticker and return."""
     def __init__(self, timeframe: TimeFrame, delay:int, memory:int):
         super().__init__(timeframe)
         self._memory = memory

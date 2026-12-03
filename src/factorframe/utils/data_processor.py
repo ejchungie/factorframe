@@ -1,3 +1,4 @@
+"""DataProcessor: date helpers (UTC days, calendar columns) and a merge that cannot multiply rows."""
 from typing import List, Literal, Optional
 import pandas as pd
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,7 @@ class DataProcessor:
     
     @staticmethod
     def last_market_date() -> datetime.date:
+        """Today's UTC date, moved back to Friday on weekends (holidays are not handled)."""
         date = datetime.now(timezone.utc).date()
 
         while date.weekday() >= 5:
@@ -19,6 +21,7 @@ class DataProcessor:
 
     @staticmethod
     def to_utc_date(df: pd.DataFrame, date_column: str = "date") -> pd.DataFrame:
+        """Parses the date column to UTC timestamps at midnight; returns a copy."""
         if date_column not in df.columns:
             raise ValueError(f"Target column '{date_column}' not found in DataFrame.")
 

@@ -1,3 +1,5 @@
+"""FinancialsDataSchema: financial-statement rows, one per date and ticker, that SingleFactor
+validates by default; plus generate_financial_dummy_data for tests and examples."""
 import random
 import pandas as pd
 import pandera.pandas as pa

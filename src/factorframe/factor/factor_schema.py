@@ -1,3 +1,5 @@
+"""FactorSchema: what every factor returns: date (UTC), ticker, factor (float, no NaN); no other
+columns. Backtest validates its input against it."""
 import pandera.pandas as pa
 import pandas as pd
 FactorSchema = pa.DataFrameSchema(

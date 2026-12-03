@@ -1,3 +1,4 @@
+"""StockSchema: the stock list (company name, unique ticker, GICS sector, region)."""
 import pandera.pandas as pa
 
 StockSchema = pa.DataFrameSchema(
