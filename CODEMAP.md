@@ -28,7 +28,7 @@ Imports only point down this diagram; nothing in the package reads or writes fil
 | `__init__.py` | package docstring |
 | `utils/timeframe.py` | `TimeFrame` enum: day, week, month, quarter, year (the rebalance period) |
 | `utils/data_processor.py` | `DataProcessor`: `to_utc_date`, `extract_calendar_horizons` (week/month/quarter/year columns), `safe_merge` (no row explosion), `choose_merge_timeframe`, `last_market_date` |
-| `data_definitions/financials.py` | `FinancialsDataSchema` (statement fields, price, volume) and `generate_financial_dummy_data` |
+| `data_definitions/financials.py` | `FinancialsDataSchema` (statement fields, price, volume; seven optional statement columns) and `generate_financial_dummy_data` |
 | `data_definitions/prices.py` | `PriceDataSchema`: date, ticker, price, volume |
 | `data_definitions/stocks.py` | `StockSchema`: company name, ticker, GICS sector, region |
 | `factor/base_factor.py` | `BaseFactor`: timeframe, factor_delay, factor_memory, calculate |
@@ -50,7 +50,7 @@ Imports only point down this diagram; nothing in the package reads or writes fil
 
 | File | Covers |
 |---|---|
-| `integration/test_pipeline.py` | factors → portfolio → backtest → metrics on a 2-stock example |
+| `integration/test_pipeline.py` | factors → portfolio → backtest → metrics on a 2-stock example; `FinancialsDataSchema` with and without the optional columns |
 | `backtest/test_backtest.py` | Backtest joins and validation |
 | `portfolio/test_portfolio.py`, `portfolio/test_weighting.py` | weights and grouping (one known `xfail`) |
 | `factors/test_composite.py`, `factors/test_regression_composite.py` | composites (four known `xfail`) |

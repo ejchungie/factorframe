@@ -96,3 +96,41 @@ def test_end_to_end_backtest_pipeline(raw_daily_market_feed,raw_quarterly_factor
     
     assert np.isclose(final_report["total_return"], -0.10)
     assert np.isclose(final_report["max_drawdown"], -0.10)
+
+
+# --- FinancialsDataSchema: the seven optional statement columns ---
+from pandera.errors import SchemaError, SchemaErrors
+from factorframe.data_definitions.financials import FinancialsDataSchema, generate_financial_dummy_data
+
+OPTIONAL_COLUMNS = [
+    "revenue", "operating_income", "cash", "current_assets",
+    "current_liabilities", "capex", "depreciation_amortization",
+]
+
+
+@pytest.fixture
+def small_financials():
+    return generate_financial_dummy_data(num_tickers=2, num_years=1)
+
+
+def test_financials_pass_with_optional_columns(small_financials):
+    assert set(OPTIONAL_COLUMNS) <= set(small_financials.columns)
+    FinancialsDataSchema.validate(small_financials)
+
+
+def test_financials_pass_without_optional_columns(small_financials):
+    FinancialsDataSchema.validate(small_financials.drop(columns=OPTIONAL_COLUMNS))
+
+
+def test_financials_pass_with_some_optional_columns_empty(small_financials):
+    data = small_financials.drop(columns=["capex", "cash"])
+    data.loc[0, "revenue"] = np.nan
+    data["current_assets"] = None
+    FinancialsDataSchema.validate(data)
+
+
+def test_financials_reject_non_numeric_optional_column(small_financials):
+    data = small_financials.astype({"revenue": object})
+    data.loc[0, "revenue"] = "n/a"
+    with pytest.raises((SchemaError, SchemaErrors)):
+        FinancialsDataSchema.validate(data)

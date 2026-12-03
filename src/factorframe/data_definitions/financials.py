@@ -1,5 +1,8 @@
 """FinancialsDataSchema: financial-statement rows, one per date and ticker, that SingleFactor
-validates by default; plus generate_financial_dummy_data for tests and examples."""
+validates by default; plus generate_financial_dummy_data for tests and examples.
+
+Optional columns (revenue, operating_income, cash, current_assets, current_liabilities, capex,
+depreciation_amortization) may be left out; when present they must be floats and may be empty."""
 import random
 import pandas as pd
 import pandera.pandas as pa
@@ -22,7 +25,16 @@ FinancialsDataSchema = pa.DataFrameSchema(
         "market": pa.Column(pa.Float, nullable=False),
         "earnings_per_share":pa.Column(pa.Float, nullable=True),
         "price":pa.Column(pa.Float, nullable=False),
-        "volume":pa.Column(pa.Float, nullable=False)
+        "volume":pa.Column(pa.Float, nullable=False),
+        # optional statement fields: data without them still passes; when present they are floats and may be
+        # empty. Values are stored as reported (capex and depreciation keep the filer's sign).
+        "revenue": pa.Column(pa.Float, nullable=True, required=False),
+        "operating_income": pa.Column(pa.Float, nullable=True, required=False),
+        "cash": pa.Column(pa.Float, nullable=True, required=False),
+        "current_assets": pa.Column(pa.Float, nullable=True, required=False),
+        "current_liabilities": pa.Column(pa.Float, nullable=True, required=False),
+        "capex": pa.Column(pa.Float, nullable=True, required=False),
+        "depreciation_amortization": pa.Column(pa.Float, nullable=True, required=False),
     },
     unique_column_names=["date", "ticker"],
     coerce=True,
@@ -80,6 +92,13 @@ def generate_financial_dummy_data(
                     "market": market,
                     "price": price,
                     "volume": volume,
+                    "revenue": round(random.uniform(1000, 5000), 2),
+                    "operating_income": round(random.uniform(100, 500), 2),
+                    "cash": round(random.uniform(100, 1000), 2),
+                    "current_assets": round(random.uniform(500, 2500), 2),
+                    "current_liabilities": round(random.uniform(500, 2500), 2),
+                    "capex": round(random.uniform(10, 200), 2),
+                    "depreciation_amortization": round(random.uniform(10, 200), 2),
                 }
             )
     # Return a clean DataFrame sorted chronologically and alphabetically

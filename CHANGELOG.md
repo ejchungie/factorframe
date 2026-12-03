@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.1.1 (unreleased)
+## 0.2.0 (unreleased)
+- `FinancialsDataSchema` gains seven optional statement columns: `revenue`, `operating_income`, `cash`,
+  `current_assets`, `current_liabilities`, `capex`, `depreciation_amortization`. Data without them still
+  passes; when present they must be floats and may be empty. `generate_financial_dummy_data` fills them.
+
+## 0.1.1 (2026-12-03)
 - Docs: README user guide with a runnable quickstart, CODEMAP.md, CLAUDE.md for coding agents, and
   docstrings on every module and public class. No code changes.
 - Packaging: PyPI metadata (authors, links, classifiers) and a publish workflow (tag on main → PyPI by trusted publishing).
