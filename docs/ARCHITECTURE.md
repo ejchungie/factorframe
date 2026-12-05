@@ -57,7 +57,7 @@ There are no environment variables, keys or services. A few composite and index-
 
 ## Releases
 - Branches: `main` (releases), `ai_dev` (agents) and `dev` (maintainer). `ai_dev` merges into `main` with `--no-ff`, on the maintainer's OK.
-- SemVer tags with a CHANGELOG entry. Any change to schemas, public signatures or factor values is a MAJOR release.
+- SemVer tags `vX.Y.Z` with a CHANGELOG entry. A tag on `main` publishes to PyPI.
 - Packages built on factorframe pin a release tag.
 
 ## Where to start
