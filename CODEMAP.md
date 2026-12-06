@@ -43,7 +43,7 @@ Imports only point down this diagram; nothing in the package reads or writes fil
 | `portfolio/base_portfolio.py` | `BasePortfolio` contract, `PortfolioSchema` (date, ticker, weight) |
 | `portfolio/factor_portfolio.py` | `FactorPortfolio`: weights per year + timeframe (+ group) |
 | `backtest/backtest.py` | `Backtest.execute`: validate, weight, join onto daily prices |
-| `metric/metric.py` | `Metrics`: calculate (summary), portfolio (daily curve), ticker_analysis; `MetricsInputSchema` |
+| `metric/metric.py` | `MetricType` strategy enum; portfolio and ticker metric strategies; `Metrics` single-strategy context; `MetricsInputSchema` |
 | `stresstest/base_stresstest.py` | `BaseStressTest` contract (no implementation yet) |
 
 ## Tests (`tests/`)
@@ -69,4 +69,4 @@ Run: `pytest` from the repo root (about 6 s).
 | Grouping (sector, region) | `AllocationType` and the `group` column |
 | Rebalance period handling | `utils/timeframe.py`, `DataProcessor.extract_calendar_horizons`, `FactorPortfolio._weight_groups` |
 | How weights meet prices | `backtest/backtest.py` |
-| A new statistic | `metric/metric.py` (`MetricsResult` and `calculate`) |
+| A new statistic | Add a strategy class and `MetricType` member in `metric/metric.py`; expose a facade alias only if compatibility requires it |

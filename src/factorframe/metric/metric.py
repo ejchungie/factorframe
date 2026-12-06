@@ -1,155 +1,268 @@
-"""Metrics: performance of a backtest's output (date, ticker, price, weight): total return,
-annualized volatility, Sharpe ratio, max drawdown; daily equity curve; per-ticker statistics."""
-from datetime import date
-from typing import TypedDict
+"""Single-purpose, enum-selected portfolio performance metrics."""
+from abc import ABC, abstractmethod
+from enum import Enum
+from typing import Optional
+
 import numpy as np
 import pandas as pd
 import pandera.pandas as pa
-from pandera.typing import DataFrame, Series
-from factorframe.utils.data_processor import DataProcessor
+from pandera.typing import Series
+
 
 class MetricsInputSchema(pa.DataFrameModel):
-    """Metrics' input: Backtest's output (extra columns allowed)."""
-    date: Series[pa.Date] = pa.Field(coerce=True)
-    ticker: Series[str] = pa.Field(coerce=True)
-    price: Series[float] = pa.Field(gt=0, coerce=True)
-    weight: Series[float] = pa.Field(coerce=True)
+    """The common input schema consumed by every metric strategy."""
+
+    date: Series[pa.Date] = pa.Field()
+    ticker: Series[str] = pa.Field()
+    price: Series[float] = pa.Field(gt=0)
+    weight: Series[float] = pa.Field()
+    benchmark: Optional[Series[float]] = pa.Field(nullable=True)
 
     class Config:
         strict = False
         coerce = True
 
-class MetricsResult(TypedDict):
-    total_return: float
-    annualized_volatility: float
-    sharpe_ratio: float
-    max_drawdown: float
 
-class Metrics(object):
-    """Portfolio statistics from daily prices and weights.
+class MetricType(Enum):
+    """Select one distinct metric transformation."""
 
-    risk_free_rate: yearly rate for the Sharpe ratio. periods_per_year: 252 for daily rows."""
+    TOTAL_RETURN = "total_return"
+    ANNUALIZED_VOLATILITY = "annualized_volatility"
+    SHARPE_RATIO = "sharpe_ratio"
+    MAX_DRAWDOWN = "max_drawdown"
+    TICKER_TOTAL_RETURN = "ticker_total_return"
+    TICKER_ANNUALIZED_VOLATILITY = "ticker_annualized_volatility"
+    TICKER_SHARPE_RATIO = "ticker_sharpe_ratio"
+    TICKER_MAX_DRAWDOWN = "ticker_max_drawdown"
+    TICKER_AVERAGE_RETURN = "ticker_average_return"
+    TICKER_AVERAGE_WEIGHT = "ticker_average_weight"
+
+    @property
+    def strategy_class(self) -> type["MetricStrategy"]:
+        strategies = {
+            MetricType.TOTAL_RETURN: TotalReturns,
+            MetricType.ANNUALIZED_VOLATILITY: AnnualizedVolatility,
+            MetricType.SHARPE_RATIO: SharpeRatio,
+            MetricType.MAX_DRAWDOWN: MaxDrawdown,
+            MetricType.TICKER_TOTAL_RETURN: TickerTotalReturns,
+            MetricType.TICKER_ANNUALIZED_VOLATILITY: TickerAnnualizedVolatility,
+            MetricType.TICKER_SHARPE_RATIO: TickerSharpeRatio,
+            MetricType.TICKER_MAX_DRAWDOWN: TickerMaxDrawdown,
+            MetricType.TICKER_AVERAGE_RETURN: TickerAverageReturn,
+            MetricType.TICKER_AVERAGE_WEIGHT: TickerAverageWeight,
+        }
+        return strategies[self]
+
+    def create(
+        self,
+        risk_free_rate: float = 0.0,
+        periods_per_year: int = 252,
+    ) -> "MetricStrategy":
+        """Construct the selected metric strategy."""
+        return self.strategy_class(
+            risk_free_rate=risk_free_rate,
+            periods_per_year=periods_per_year,
+        )
+
+
+class MetricStrategy(ABC):
+    """Shared preparation and return helpers for one metric strategy."""
+
     def __init__(self, risk_free_rate: float = 0.0, periods_per_year: int = 252):
         self.risk_free_rate = risk_free_rate
         self.periods_per_year = periods_per_year
 
-    @pa.check_types
-    def calculate(self, data: pd.DataFrame) -> MetricsResult:
-        """Daily return = sum of weight x the ticker's price change; equity curve starts at 1.0.
+    def _prepare(self, data: pd.DataFrame) -> pd.DataFrame:
+        """Validate the common schema and sort it by ticker and date."""
+        prepared = data.copy()
+        prepared["date"] = pd.to_datetime(prepared["date"], utc=True).dt.date
+        return MetricsInputSchema.validate(prepared).sort_values(
+            ["ticker", "date"]
+        ).copy()
 
-        Returns total_return, annualized_volatility, sharpe_ratio and max_drawdown (negative or 0)."""
-        # Step 1: Calculate daily asset returns safely
-        df = data.sort_values(["ticker", "date"]).copy()
+    @staticmethod
+    def _portfolio_returns(data: pd.DataFrame) -> pd.Series:
+        """Convert asset prices and weights into one portfolio return per date."""
+        df = data.copy()
         df["asset_return"] = df.groupby("ticker")["price"].pct_change()
-        
-        # Capture the full chronological timeline from your input data
-        all_dates = sorted(data["date"].unique())
-        if not all_dates:
-            return {"total_return": 0.0, "annualized_volatility": 0.0, "sharpe_ratio": 0.0, "max_drawdown": 0.0}
-
-        # Step 2: Compute weighted portfolio returns per day
         df["weighted_return"] = df["asset_return"].fillna(0.0) * df["weight"]
-        daily_portfolio_returns = df.groupby("date")["weighted_return"].sum()
+        return df.groupby("date")["weighted_return"].sum().sort_index()
 
-        # Step 3: Reconstruct complete equity curve starting at 1.0 baseline
-        # We enforce 0.0 return on day 1 to act as the true investment anchor point
-        daily_portfolio_returns.loc[all_dates[0]] = 0.0
-        daily_portfolio_returns = daily_portfolio_returns.sort_index()
+    @staticmethod
+    def _benchmark_returns(data: pd.DataFrame) -> pd.Series:
+        """Return benchmark returns for each ticker/date row in sorted order."""
+        df = data.sort_values(["ticker", "date"]).copy()
+        return df.groupby("ticker")["benchmark"].pct_change().fillna(0.0)
 
-        equity_curve = (1 + daily_portfolio_returns).cumprod()
-        total_return = equity_curve.iloc[-1] - 1.0
-
-        # Step 4: Annualized Volatility (exclude the padded day-one 0.0 row for clean variance)
-        active_returns = daily_portfolio_returns.iloc[1:]
-        daily_vol = active_returns.std() if len(active_returns) > 1 else 0.0
-        annualized_vol = daily_vol * np.sqrt(self.periods_per_year)
-
-        # Step 5: Sharpe Ratio
-        if daily_vol > 0:
-            daily_rf = self.risk_free_rate / self.periods_per_year
-            excess_returns = active_returns - daily_rf
-            sharpe_ratio = (excess_returns.mean() / daily_vol) * np.sqrt(self.periods_per_year)
-        else:
-            sharpe_ratio = 0.0
-
-        # Step 6: Maximum Drawdown
-        running_max = equity_curve.cummax()
-        drawdowns = (equity_curve - running_max) / running_max
-        max_drawdown = drawdowns.min()
-
-        return {
-            "total_return": float(total_return),
-            "annualized_volatility": float(annualized_vol),
-            "sharpe_ratio": float(sharpe_ratio),
-            "max_drawdown": float(max_drawdown),
-        }
-
-    def portfolio(self,data:pd.DataFrame) -> pd.DataFrame:
-        """Daily rows: weighted_return and equity_curve (cumulative return, 0 = flat); the first date is dropped."""
+    @staticmethod
+    def _ticker_returns(data: pd.DataFrame) -> pd.DataFrame:
+        """Return sorted rows with one asset return for each ticker/date."""
         df = data.sort_values(["ticker", "date"]).copy()
         df["asset_return"] = df.groupby("ticker")["price"].pct_change()
-        
-        # Step 2: Compute weighted portfolio returns per day
-        df["weighted_return"] = df["asset_return"].fillna(0.0) * df["weight"]
-        daily_df = df.groupby("date").agg({
-            "weighted_return":"sum"
-        }).reset_index()
-        daily_df = daily_df.sort_values("date").iloc[1:]
-        # Step 3: Reconstruct complete equity curve starting at 1.0 baseline
+        return df
 
-        daily_df["equity_curve"] = (daily_df["weighted_return"] + 1).cumprod() - 1
-        return daily_df
+    @staticmethod
+    def _active_returns(data: pd.DataFrame) -> pd.Series:
+        """Exclude the first zero-return anchor from a portfolio return series."""
+        returns = MetricStrategy._portfolio_returns(data)
+        if returns.empty:
+            return returns
+        returns.iloc[0] = 0.0
+        return returns.iloc[1:]
 
-    def ticker_analysis(self, data: pd.DataFrame) -> pd.DataFrame:
-        """
-        Analyzes and aggregates key historical statistics for each unique ticker,
-        returning a DataFrame indexed by ticker.
-        """
-        # Step 1: Sort and calculate raw asset returns per ticker
-        df = data.sort_values(["ticker", "date"]).copy()
-        df["asset_return"] = df.groupby("ticker")["price"].pct_change()
-        
-        analysis_records = []
+    @abstractmethod
+    def calculate(self, data: pd.DataFrame) -> float:
+        """Convert the common input schema into one scalar metric."""
+        ...
 
-        # Step 2: Loop through each asset to compute historical metrics
-        for ticker in df["ticker"].unique():
-            ticker_history = df[df["ticker"] == ticker]
-            
-            # Extract core arrays
-            prices = ticker_history["price"].values
-            returns = ticker_history["asset_return"].dropna().values
-            weights = ticker_history["weight"].values
-            
-            if len(prices) == 0:
-                continue
 
-            # Calculate individual statistics
-            avg_return = float(np.mean(returns)) if len(returns) > 0 else 0.0
-            avg_weight = float(np.mean(weights)) if len(weights) > 0 else 0.0
-            
-            # Annualized Volatility
-            daily_vol = float(np.std(returns, ddof=1)) if len(returns) > 1 else 0.0
-            volatility = daily_vol * np.sqrt(self.periods_per_year)
-            
-            # Total Return (based on first and last available prices)
-            total_return = (prices[-1] / prices[0]) - 1.0 if prices[0] > 0 else 0.0
-            
-            # Maximum Drawdown
-            running_max = np.maximum.accumulate(prices)
-            drawdowns = (prices - running_max) / running_max
-            max_drawdown = float(drawdowns.min()) if len(drawdowns) > 0 else 0.0
+class TotalReturns(MetricStrategy):
+    """Compound portfolio returns into one total return."""
 
-            # Store stats in a dictionary
-            ticker_stats = {
-                "ticker": ticker,
-                "total_return": total_return,
-                "average_return": avg_return,
-                "volatility": volatility,
-                "max_drawdown": max_drawdown,
-                "average_weight": avg_weight
-            }
-            analysis_records.append(ticker_stats)
+    def calculate(self, data: pd.DataFrame) -> float:
+        returns = self._portfolio_returns(self._prepare(data))
+        if returns.empty:
+            return 0.0
+        returns.iloc[0] = 0.0
+        return float((1 + returns).cumprod().iloc[-1] - 1.0)
 
-        # Convert records into a final clean DataFrame
-        result_df = pd.DataFrame(analysis_records)            
-        return result_df
+
+class AnnualizedVolatility(MetricStrategy):
+    """Annualize the sample standard deviation of portfolio returns."""
+
+    def calculate(self, data: pd.DataFrame) -> float:
+        active_returns = self._active_returns(self._prepare(data))
+        if len(active_returns) <= 1:
+            return 0.0
+        return float(active_returns.std() * np.sqrt(self.periods_per_year))
+
+
+class SharpeRatio(MetricStrategy):
+    """Annualized excess return divided by annualized portfolio volatility."""
+
+    def calculate(self, data: pd.DataFrame) -> float:
+        active_returns = self._active_returns(self._prepare(data))
+        if len(active_returns) <= 1:
+            return 0.0
+
+        daily_volatility = active_returns.std()
+        if daily_volatility == 0:
+            return 0.0
+
+        daily_risk_free_rate = self.risk_free_rate / self.periods_per_year
+        excess_returns = active_returns - daily_risk_free_rate
+        return float(
+            (excess_returns.mean() / daily_volatility)
+            * np.sqrt(self.periods_per_year)
+        )
+
+
+class MaxDrawdown(MetricStrategy):
+    """Return the largest peak-to-trough decline in the equity curve."""
+
+    def calculate(self, data: pd.DataFrame) -> float:
+        returns = self._portfolio_returns(self._prepare(data))
+        if returns.empty:
+            return 0.0
+        returns.iloc[0] = 0.0
+
+        equity_curve = (1 + returns).cumprod()
+        running_maximum = equity_curve.cummax()
+        drawdowns = (equity_curve - running_maximum) / running_maximum
+        return float(drawdowns.min())
+
+
+class TickerTotalReturns(MetricStrategy):
+    """Compound each ticker's asset returns into one result per ticker."""
+
+    def calculate(self, data: pd.DataFrame) -> pd.Series:
+        df = self._ticker_returns(self._prepare(data))
+        returns = df["asset_return"].fillna(0.0)
+        return returns.groupby(df["ticker"]).apply(
+            lambda returns: (1 + returns).prod() - 1.0
+        ).rename("total_return")
+
+
+class TickerAnnualizedVolatility(MetricStrategy):
+    """Annualize return volatility independently for each ticker."""
+
+    def calculate(self, data: pd.DataFrame) -> pd.Series:
+        df = self._ticker_returns(self._prepare(data))
+        return (
+            df.groupby("ticker")["asset_return"]
+            .std()
+            .fillna(0.0)
+            .mul(np.sqrt(self.periods_per_year))
+            .rename("annualized_volatility")
+        )
+
+
+class TickerSharpeRatio(MetricStrategy):
+    """Calculate an annualized excess-return ratio independently per ticker."""
+
+    def calculate(self, data: pd.DataFrame) -> pd.Series:
+        df = self._ticker_returns(self._prepare(data))
+        daily_risk_free_rate = self.risk_free_rate / self.periods_per_year
+        excess_returns = df["asset_return"] - daily_risk_free_rate
+        grouped = pd.DataFrame(
+            {"excess_return": excess_returns, "ticker": df["ticker"]}
+        ).groupby("ticker")["excess_return"]
+        daily_volatility = grouped.std()
+        result = grouped.mean().div(daily_volatility).mul(
+            np.sqrt(self.periods_per_year)
+        )
+        return result.replace([np.inf, -np.inf], np.nan).fillna(0.0).rename(
+            "sharpe_ratio"
+        )
+
+
+class TickerMaxDrawdown(MetricStrategy):
+    """Calculate the largest peak-to-trough decline independently per ticker."""
+
+    def calculate(self, data: pd.DataFrame) -> pd.Series:
+        df = self._ticker_returns(self._prepare(data))
+        df["asset_return"] = df["asset_return"].fillna(0.0)
+        df["equity_curve"] = (1 + df["asset_return"]).groupby(
+            df["ticker"]
+        ).cumprod()
+        df["running_maximum"] = df.groupby("ticker")["equity_curve"].cummax()
+        df["drawdown"] = (
+            df["equity_curve"] - df["running_maximum"]
+        ) / df["running_maximum"]
+        return df.groupby("ticker")["drawdown"].min().rename("max_drawdown")
+
+
+class TickerAverageReturn(MetricStrategy):
+    """Calculate the arithmetic average return independently per ticker."""
+
+    def calculate(self, data: pd.DataFrame) -> pd.Series:
+        df = self._ticker_returns(self._prepare(data))
+        return df.groupby("ticker")["asset_return"].mean().rename("average_return")
+
+
+class TickerAverageWeight(MetricStrategy):
+    """Calculate the average portfolio weight independently per ticker."""
+
+    def calculate(self, data: pd.DataFrame) -> pd.Series:
+        df = self._prepare(data)
+        return df.groupby("ticker")["weight"].mean().rename("average_weight")
+
+
+class Metrics:
+    """Compatibility context for running one selected metric strategy."""
+
+    def __init__(
+        self,
+        metric_type: MetricType | str = MetricType.TOTAL_RETURN,
+        risk_free_rate: float = 0.0,
+        periods_per_year: int = 252,
+    ) -> None:
+        self.metric_type = MetricType(metric_type)
+        self.strategy = self.metric_type.create(
+            risk_free_rate=risk_free_rate,
+            periods_per_year=periods_per_year,
+        )
+
+    def calculate(self, data: pd.DataFrame) -> float:
+        """Run the one strategy selected at construction time."""
+        return self.strategy.calculate(data)
