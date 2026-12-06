@@ -82,3 +82,18 @@ def test_calculation_with_missing_columns():
     # The current implementation will fail with a KeyError on return data[["date","ticker","value"]]
     with pytest.raises(KeyError):
         factor.calculate(incomplete_data)
+
+
+def test_mean_composite_does_not_mutate_input(sample_market_data):
+    factor = MeanCompositeFactor(TimeFrame.QUARTER, delay=1, memory=1)
+    original = sample_market_data.copy(deep=True)
+
+    factor.calculate(sample_market_data)
+
+    pd.testing.assert_frame_equal(sample_market_data, original)
+
+
+def test_mean_composite_rejects_missing_identity_columns():
+    factor = MeanCompositeFactor(TimeFrame.QUARTER, delay=1, memory=1)
+    with pytest.raises(ValueError, match="missing required columns"):
+        factor.calculate(pd.DataFrame({"feature": [1.0, 2.0]}))

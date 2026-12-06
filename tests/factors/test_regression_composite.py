@@ -68,6 +68,24 @@ def test_regression_composite_factor_calculation_structure(sample_market_data):
     assert result["date"].nunique() == sample_market_data["date"].nunique() - factor.factor_memory - 4
 
 
+def test_regression_rejects_insufficient_observations():
+    data = pd.DataFrame({
+        "date": pd.date_range("2026-01-01", periods=7),
+        "ticker": ["AAPL"] * 7,
+        "feature_1": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+        "return": [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07],
+    })
+    factor = RegressionCompositeFactor(
+        timeframe=TimeFrame.QUARTER,
+        delay=1,
+        memory=2,
+        min_periods_buffer=10,
+    )
+
+    with pytest.raises(ValueError, match="not enough observations"):
+        factor.calculate(data)
+
+
 # def test_zero_variance_return_yields_zero_factor(sample_market_data):
 #     """
 #     When return has no variance in the window (constant return), the

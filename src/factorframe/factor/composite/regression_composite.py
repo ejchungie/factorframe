@@ -33,32 +33,13 @@ class RegressionCompositeFactor(CompositeFactor):
         standardize: bool = True,
         fit_intercept: bool = True,
     ):
-        self._timeframe = timeframe
-        self._delay = delay
-        self._memory = memory
+        super().__init__(timeframe, delay, memory)
         self._min_periods_buffer = min_periods_buffer
         self._standardize = standardize
         self._fit_intercept = fit_intercept
 
-    @property
-    def timeframe(self) -> TimeFrame:
-        return self._timeframe
-
-    @property
-    def factor_delay(self) -> int:
-        # The composite delay is constrained by the maximum sub-factor delay
-        return self._delay
-
-    @property
-    def factor_memory(self) -> int:
-        # The composite memory must cover the longest required sub-factor memory
-        return self._memory
-
     def calculate(self, data: DataFrame) -> DataFrame:
-        """Fits on the previous factor_memory dates and scores the next 4 dates, stepping 4 dates at a time.
-
-        Raises if a window or a scoring block is empty. standardize and min_periods_buffer are stored
-        but not used yet."""
+        """Fit on trailing dates and score the next four-date block."""
         unique_dates = list(data["date"].drop_duplicates().sort_values().reset_index(drop=True))
         cols_to_drop = [col for col in ["ticker", "date", "return"] if col in data.columns]
         feature_cols = [c for c in data.columns if c not in cols_to_drop]
@@ -69,12 +50,27 @@ class RegressionCompositeFactor(CompositeFactor):
             min_date = unique_dates[i-self.factor_memory]
             window = data[(data["date"] < current_date) & (data["date"] >= min_date)]
             current_rows = data[(data["date"] >= current_date) & (data["date"] < max_date)].copy().reset_index(drop=True)
-            if window.index.size > 0 and current_rows.index.size > 0:
+            minimum_rows = max(
+                self._min_periods_buffer,
+                len(feature_cols) + int(self._fit_intercept),
+            )
+            if len(window) >= minimum_rows and not current_rows.empty:
                 model = LinearRegression(fit_intercept=self._fit_intercept)
-                model.fit(window[feature_cols], window["return"])
-                current_rows["factor"] = model.predict(current_rows[feature_cols])
+                features = window[feature_cols]
+                score_features = current_rows[feature_cols]
+                if self._standardize:
+                    scaler = StandardScaler()
+                    features = scaler.fit_transform(features)
+                    score_features = scaler.transform(score_features)
+                model.fit(features, window["return"])
+                current_rows["factor"] = model.predict(score_features)
                 results.append(current_rows[["date","ticker","factor"]])
             else:
-                raise Exception("not enough rows")
+                raise ValueError(
+                    "not enough observations for regression window: "
+                    f"required {minimum_rows}, found {len(window)}"
+                )
 
+        if not results:
+            return pd.DataFrame(columns=["date", "ticker", "factor"])
         return pd.concat(results, ignore_index=True)
