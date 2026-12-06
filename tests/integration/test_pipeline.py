@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 from factorframe.backtest.backtest import Backtest
 from factorframe.portfolio.factor_portfolio import FactorPortfolio
-from factorframe.metric.metric import Metrics
+from factorframe.metric.metric import MetricType, Metrics
 from factorframe.utils.data_processor import DataProcessor
 from factorframe.portfolio.weighting import WeightingType
 from factorframe.portfolio.allocation_type import AllocationType
@@ -84,18 +84,17 @@ def test_end_to_end_backtest_pipeline(raw_daily_market_feed,raw_quarterly_factor
         performance_ready_df = backtest_output.rename(columns={"close": "price"})
     else:
         performance_ready_df = backtest_output
-    metrics_calculator = Metrics(risk_free_rate=0.0, periods_per_year=252)
-    final_report = metrics_calculator.calculate(performance_ready_df)
-    
-    # Check that output maps cleanly to our defined TypedDict shape
-    assert isinstance(final_report, dict)
-    assert "total_return" in final_report
-    assert "max_drawdown" in final_report
-    assert "annualized_volatility" in final_report
-    assert "sharpe_ratio" in final_report
-    
-    assert np.isclose(final_report["total_return"], -0.10)
-    assert np.isclose(final_report["max_drawdown"], -0.10)
+    total_return = Metrics(MetricType.TOTAL_RETURN).calculate(performance_ready_df)
+    volatility = Metrics(MetricType.ANNUALIZED_VOLATILITY).calculate(performance_ready_df)
+    sharpe = Metrics(MetricType.SHARPE_RATIO).calculate(performance_ready_df)
+    max_drawdown = Metrics(MetricType.MAX_DRAWDOWN).calculate(performance_ready_df)
+
+    assert isinstance(total_return, float)
+    assert isinstance(volatility, float)
+    assert isinstance(sharpe, float)
+    assert isinstance(max_drawdown, float)
+    assert np.isclose(total_return, -0.10)
+    assert np.isclose(max_drawdown, -0.10)
 
 
 # --- FinancialsDataSchema: the seven optional statement columns ---

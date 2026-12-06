@@ -41,7 +41,7 @@ Imports only point down this chain.
 | `factor/composite/` | `CompositeFactor` and its mean, correlation and regression versions | Combining factor columns |
 | `portfolio/` | `FactorPortfolio`, `weighting.py` (scores to weights), `AllocationType` (grouping) | How scores become weights |
 | `backtest/` | Applying weights to prices | How weights meet prices |
-| `metric/` | `Metrics` and `MetricsResult` | A new statistic |
+| `metric/` | `MetricType` plus metric strategies behind the `Metrics` facade | A new statistic |
 | `stresstest/` | The interface only | |
 
 **Writing a factor:** subclass `SingleFactor` in your own package and implement `factor_calculations`. factorframe

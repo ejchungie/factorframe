@@ -84,7 +84,7 @@ classDiagram
 
 ## src/factorframe/metric
 
-`MetricsInputSchema` (metric.py), `MetricsResult` (metric.py), `Metrics` (metric.py)
+`MetricsInputSchema` (metric.py), `MetricType` (metric.py), `MetricStrategy` and concrete metric strategies, `Metrics` (metric.py)
 
 ```mermaid
 classDiagram
@@ -94,18 +94,34 @@ classDiagram
         price
         weight
     }
-    class MetricsResult {
-        total_return
-        annualized_volatility
-        sharpe_ratio
-        max_drawdown
-    }
     class Metrics {
         +__init__()
         +calculate()
-        +portfolio()
-        +ticker_analysis()
     }
+    class MetricStrategy {
+        +calculate()
+    }
+    class TotalReturns
+    class AnnualizedVolatility
+    class SharpeRatio
+    class MaxDrawdown
+    class TickerTotalReturns
+    class TickerAnnualizedVolatility
+    class TickerSharpeRatio
+    class TickerMaxDrawdown
+    class TickerAverageReturn
+    class TickerAverageWeight
+    MetricStrategy <|-- TotalReturns
+    MetricStrategy <|-- AnnualizedVolatility
+    MetricStrategy <|-- SharpeRatio
+    MetricStrategy <|-- MaxDrawdown
+    MetricStrategy <|-- TickerTotalReturns
+    MetricStrategy <|-- TickerAnnualizedVolatility
+    MetricStrategy <|-- TickerSharpeRatio
+    MetricStrategy <|-- TickerMaxDrawdown
+    MetricStrategy <|-- TickerAverageReturn
+    MetricStrategy <|-- TickerAverageWeight
+    Metrics --> MetricStrategy
 ```
 
 ## src/factorframe/portfolio

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 (2026-12-06)
+- Metrics now use an enum-selected strategy design with one class per metric.
+- Added portfolio and ticker-level return, volatility, Sharpe ratio, drawdown, and ticker summary metrics.
+- Added tests and documentation for the single-purpose metric strategies.
+
 ## 0.2.0 (2026-12-03)
 - `FinancialsDataSchema` gains seven optional statement columns: `revenue`, `operating_income`, `cash`,
   `current_assets`, `current_liabilities`, `capex`, `depreciation_amortization`. Data without them still

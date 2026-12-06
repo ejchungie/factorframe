@@ -24,7 +24,7 @@ from pandas import DataFrame
 from factorframe.backtest.backtest import Backtest
 from factorframe.data_definitions.financials import generate_financial_dummy_data
 from factorframe.factor.single_factor import SingleFactor
-from factorframe.metric.metric import Metrics
+from factorframe.metric.metric import MetricType, Metrics
 from factorframe.portfolio.allocation_type import AllocationType
 from factorframe.portfolio.factor_portfolio import FactorPortfolio
 from factorframe.portfolio.weighting import WeightingType
@@ -49,8 +49,8 @@ prices = financials[["date", "ticker", "price"]].assign(volume=1000)
 
 portfolio = FactorPortfolio(TimeFrame.QUARTER, WeightingType.FACTOR, AllocationType.INDEXING)
 result = Backtest(portfolio).execute(factors, prices)
-print(Metrics(periods_per_year=4).calculate(result.dropna(subset=["weight"])))
-# {'total_return': ..., 'annualized_volatility': ..., 'sharpe_ratio': ..., 'max_drawdown': ...}
+print(Metrics(MetricType.TOTAL_RETURN, periods_per_year=4).calculate(result.dropna(subset=["weight"])))
+# total return: ...
 ```
 
 ## How it fits together
@@ -73,7 +73,7 @@ flowchart LR
 | Composite | `MeanCompositeFactor`, `CorrCompositeFactor`, `RegressionCompositeFactor` | date, ticker, one column per factor (+ `return`) | date, ticker, factor |
 | Portfolio | `FactorPortfolio(timeframe, weighting, allocation)` | factor rows | `PortfolioSchema`: date, ticker, weight |
 | Backtest | `Backtest(portfolio).execute(factors, prices)` | factor rows, daily prices | price rows + weight |
-| Metrics | `Metrics(risk_free_rate, periods_per_year)` | backtest output | total return, volatility, Sharpe, max drawdown |
+| Metrics | `Metrics(metric_type, risk_free_rate, periods_per_year)` | backtest output | one selected portfolio scalar or ticker `Series` metric |
 
 Rules that hold everywhere:
 - Dates are UTC timestamps at midnight (`DataProcessor.to_utc_date` makes them).
@@ -103,6 +103,8 @@ Rules that hold everywhere:
 - `RegressionCompositeFactor` steps 4 dates at a time; `standardize` and `min_periods_buffer` are not used yet.
 - `TimeFrame.DAY` has no calendar column, so it cannot be a rebalance period yet.
 - `FactorPortfolio.calculate` prints a schema error and returns `None` instead of raising.
+- Metrics are intentionally single-purpose: select one with `MetricType` and construct one `Metrics` context per metric.
+- Ticker metrics return one named `Series` value per ticker; use `TICKER_*` members of `MetricType`.
 - 5 tests are marked `xfail` (composite and index-portfolio cases) until they are fixed.
 
 ## More

@@ -4,6 +4,7 @@ from pandas import DataFrame
 import pandera.pandas as pa
 from factorframe.factor.base_factor import BaseFactor
 from factorframe.data_definitions.financials import FinancialsDataSchema
+from factorframe.factor.factor_schema import FactorSchema
 class SingleFactor(BaseFactor,ABC):
     """Subclass it: set name, timeframe, factor_delay and factor_memory, and write factor_calculations.
 
@@ -20,6 +21,10 @@ class SingleFactor(BaseFactor,ABC):
     def dependency_schema(self):
         return FinancialsDataSchema
 
+    @property
+    def output_schema(self):
+        return FactorSchema
+
     def validate(self, data: DataFrame) -> DataFrame:
         return self.dependency_schema.validate(data)
 
@@ -32,7 +37,7 @@ class SingleFactor(BaseFactor,ABC):
         data = self.dependency_schema.validate(data).copy().sort_values(["ticker", "date"])
         data = self.factor_shift(data)
         data = self.factor_calculations(data)
-        return data
+        return self.output_schema.validate(data).copy().sort_values(["ticker", "date"])
     
     @abstractmethod
     def factor_calculations(self,data:DataFrame) -> DataFrame:
