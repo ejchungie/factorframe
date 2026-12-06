@@ -1,6 +1,6 @@
 [project]
 name = "factorframe"
-version = "0.2.0"
+version = "0.3.0"
 description = "Equity factor research framework on pandas DataFrames."
 license = "MIT"
 readme = "README.md"
