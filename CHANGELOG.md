@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 (2026-12-06)
+- Centralized composite-factor timeframe, delay, and memory metadata in `CompositeFactor`.
+- Composite calculations now avoid mutating caller-owned DataFrames and report invalid inputs clearly.
+- Regression composites now apply `standardize` and enforce `min_periods_buffer`.
+- `FactorPortfolio` now propagates output-schema failures instead of printing them and returning `None`.
+- Replaced deprecated pandas inplace operations in portfolio calculation.
+
 ## 0.3.0 (2026-12-06)
 - Metrics now use an enum-selected strategy design with one class per metric.
 - Added portfolio and ticker-level return, volatility, Sharpe ratio, drawdown, and ticker summary metrics.

@@ -49,37 +49,27 @@ classDiagram
     class CompositeFactor {
         +__init__()
         +timeframe()
+        +factor_delay()
+        +factor_memory()
     }
     class CorrCompositeFactor {
         +__init__()
-        +timeframe()
-        +factor_delay()
-        +factor_memory()
         +safe_corr()
         +calculate()
     }
     class MeanCompositeFactor {
         +__init__()
-        +timeframe()
-        +factor_delay()
-        +factor_memory()
         +calculate()
     }
     class RegressionCompositeFactor {
         +__init__()
-        +timeframe()
-        +factor_delay()
-        +factor_memory()
         +calculate()
     }
     BaseFactor <|-- CompositeFactor
     CompositeFactor --> TimeFrame
     CompositeFactor <|-- CorrCompositeFactor
-    CorrCompositeFactor --> TimeFrame
     CompositeFactor <|-- MeanCompositeFactor
-    MeanCompositeFactor --> TimeFrame
     CompositeFactor <|-- RegressionCompositeFactor
-    RegressionCompositeFactor --> TimeFrame
 ```
 
 ## src/factorframe/metric

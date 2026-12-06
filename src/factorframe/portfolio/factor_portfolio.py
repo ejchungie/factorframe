@@ -1,5 +1,4 @@
 """FactorPortfolio: turns factor rows into portfolio weights per rebalance period."""
-from abc import ABC, abstractmethod
 from pandas import DataFrame
 from factorframe.utils.data_processor import DataProcessor as dp
 from factorframe.utils.timeframe import TimeFrame
@@ -48,13 +47,9 @@ class FactorPortfolio(BasePortfolio):
         """Factor rows (date, ticker, factor [, group]) to weights per period and allocation group.
 
         Returns PortfolioSchema rows. If the result fails the schema, prints the error and returns None."""
-        result = self.weighting.calculate(self._weight_groups(), dp.extract_calendar_horizons(data))
+        result = self.weighting.calculate(
+            self._weight_groups(), dp.extract_calendar_horizons(data)
+        )
         drops = [col for col in result.columns if col not in PortfolioSchema.to_schema().columns.keys()]
-        for drop in drops:
-            result.drop(drop,axis=1,inplace=True)
-        result.dropna(inplace=True)
-        try:
-            result = PortfolioSchema.validate(result)
-            return result
-        except Exception as e:
-            print(str(e))
+        result = result.drop(columns=drops).dropna()
+        return PortfolioSchema.validate(result)

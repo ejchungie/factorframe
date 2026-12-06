@@ -10,3 +10,4 @@ Reviewed `CODEMAP.md` and `README.md` on 2026-12-06. No `CODEMAP_FILES.md` is pr
 - Verification: `pytest` from the root, followed by the two-stock integration pipeline.
 - Detailed OO design review: [`DESIGN_REVIEW.md`](DESIGN_REVIEW.md), including prioritized weaknesses, staged improvements, and tests to add.
 - Metric refactor: `metric/metric.py` now uses one common input schema, `MetricType`, and one class per scalar metric (`TotalReturns`, `AnnualizedVolatility`, `SharpeRatio`, `MaxDrawdown`).
+- Design cleanup: composite factor configuration now lives in `CompositeFactor`; composite calculations are copy-safe and validate required columns. Regression options are functional, and `FactorPortfolio` no longer swallows schema errors.
