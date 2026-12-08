@@ -36,7 +36,7 @@ FinancialsDataSchema = pa.DataFrameSchema(
         "capex": pa.Column(pa.Float, nullable=True, required=False),
         "depreciation_amortization": pa.Column(pa.Float, nullable=True, required=False),
     },
-    unique_column_names=["date", "ticker"],
+    unique=["date", "ticker"],
     coerce=True,
 )
 

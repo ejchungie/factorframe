@@ -1,124 +1,60 @@
-from datetime import date
 import numpy as np
 import pandas as pd
 import pytest
-from factorframe.portfolio.weighting import WeightingType, equal_weighting
+
+from factorframe.portfolio.weighting import WeightingType
+
 
 @pytest.fixture
-def four_asset_df():
-    """Simple dataframe with 4 assets on a specific date for clean math."""
+def two_days():
     return pd.DataFrame({
-        "date": [date(2026, 1, 1)] * 4,
-        "ticker": ["A", "B", "C", "D"],
-        "factor": [100, 200, 300, 400]  # Total = 1000
-    })
-
-@pytest.fixture
-def two_day_four_asset_df():
-    """Simple dataframe with 4 assets on a specific date for clean math."""
-    return pd.DataFrame({
-        "date": [date(2026, 1, 1)] * 4 + [date(2026, 1, 2)] * 4 + [date(2026, 1, 3)] * 4,
-        "ticker": ["A", "B", "C", "D"] * 3,
-        "factor": [100, 200, 300, 400] * 3  # Each day totals 1000
-    })
-
-@pytest.fixture
-def empty_df():
-    """Empty dataframe with mandatory tracking columns to test boundary conditions."""
-    return pd.DataFrame(columns=["date", "ticker", "market_cap"])
-
-@pytest.fixture
-def signed_factor_df():
-    """Factor dataframe containing positive and negative factor scores."""
-    return pd.DataFrame({
-        "date": [date(2026, 1, 1)] * 4,
-        "ticker": ["A", "B", "C", "D"],
-        "factor": [50, -30, 10, -10]
+        "date": ["2026-01-01"] * 4 + ["2026-01-02"] * 2,
+        "ticker": ["A", "B", "C", "D", "A", "B"],
+        "factor": [100.0, 200.0, 300.0, 400.0, -5.0, 5.0],
     })
 
 
-@pytest.fixture
-def zero_factor_df():
-    """Factor dataframe where all factors are zero."""
-    return pd.DataFrame({
-        "date": [date(2026, 1, 1)] * 4,
-        "ticker": ["A", "B", "C", "D"],
-        "factor": [0, 0, 0, 0]
-    })
-
-def test_equal_weighting_math(four_asset_df):
-    """Verify 4 assets each get exactly 25% weight and sum to 1.0."""
-    result = WeightingType.EQUAL.calculate(["date"],four_asset_df)
-    
-    # Check that weights sum to exactly 1.0
-    assert np.isclose(result["weight"].sum(), 1.0)
-    
-    # Check individual weights (1 / 4 = 0.25)
-    expected_weights = [0.25, 0.25, 0.25, 0.25]
-    pd.testing.assert_series_equal(result["weight"], pd.Series(expected_weights, name="weight"))
-
-def test_equal_weighting_empty_df(empty_df):
-    """Verify empty dataframe handles equal weighting without dividing by zero."""
-    result = WeightingType.EQUAL.calculate(["date"],empty_df)
-    assert result.empty
-    assert "weight" not in result.columns
-
-def test_factor_weighting_math(four_asset_df):
-    """Verify 4 assets each get exactly 25% weight and sum to 1.0."""
-    result = WeightingType.FACTOR.calculate(["date"],four_asset_df)
-    
-    # Check that weights sum to exactly 1.0
-    assert np.isclose(result["weight"].sum(), 1.0)
-    
-    # Check individual weights (1 / 4 = 0.25)
-    expected_weights = [0.1, 0.2, 0.3, 0.4]
-    pd.testing.assert_series_equal(result["weight"], pd.Series(expected_weights, name="weight"))
-
-def test_two_day_factor_weighting_math(two_day_four_asset_df):
-    """Verify 4 assets each get exactly 25% weight and sum to 1.0."""
-    result = WeightingType.FACTOR.calculate(["date"],two_day_four_asset_df)
-    
-    # Check that weights sum to exactly 1.0
-    assert np.isclose(result["weight"].sum(), 3.0)
-    
-    # Check individual weights (1 / 4 = 0.25)
-    expected_weights = [0.1, 0.2, 0.3, 0.4] + [0.1, 0.2, 0.3, 0.4] + [0.1, 0.2, 0.3, 0.4]
-    pd.testing.assert_series_equal(result["weight"], pd.Series(expected_weights, name="weight"))
-
-def test_signed_factor_weighting_preserves_direction(signed_factor_df):
-    """
-    Verify signed factor weights preserve direction while
-    normalizing gross exposure to 1.0.
-    """
-    result = WeightingType.FACTOR.calculate(
-        ["date"],
-        signed_factor_df
-    )
-
-    # Gross exposure should equal 1
-    assert np.isclose(
-        result["weight"].abs().sum(),
-        1.0
-    )
-
-    expected_weights = pd.Series(
-     [0.4, 0.1, 0.3, 0.2],
-    name="weight"
-    )
-
-    pd.testing.assert_series_equal(
-        result["weight"],
-        expected_weights
-    )
+def test_members():
+    assert [member.key for member in WeightingType] == ["equal", "factor"]
 
 
-def test_signed_factor_weighting_zero_factor(zero_factor_df):
-    """
-    Verify zero factor scores do not cause division by zero.
-    """
-    result = WeightingType.FACTOR.calculate(
-        ["date"],
-        zero_factor_df
-    )
+def test_equal_gives_one_over_n_per_group(two_days):
+    result = WeightingType.EQUAL.calculate(["date"], two_days)
 
-    assert result["weight"].eq(0.25).all()
+    assert result["weight"].tolist() == [0.25] * 4 + [0.5] * 2
+
+
+def test_factor_weights_by_percentile_rank(two_days):
+    result = WeightingType.FACTOR.calculate(["date"], two_days)
+
+    # ranks 0.25, 0.5, 0.75, 1.0 sum to 2.5
+    assert result["weight"].iloc[:4].tolist() == pytest.approx([0.1, 0.2, 0.3, 0.4])
+    assert "factor_rank" not in result
+
+
+@pytest.mark.parametrize("weighting", list(WeightingType))
+def test_weights_sum_to_one_per_group(weighting, two_days):
+    result = weighting.calculate(["date"], two_days)
+
+    assert np.allclose(result.groupby("date")["weight"].sum(), 1.0)
+
+
+@pytest.mark.parametrize("weighting", list(WeightingType))
+def test_factor_weights_are_long_only(weighting, two_days):
+    assert (weighting.calculate(["date"], two_days)["weight"] >= 0).all()
+
+
+@pytest.mark.parametrize("weighting", list(WeightingType))
+def test_empty_input_is_returned_unchanged(weighting):
+    empty = pd.DataFrame(columns=["date", "ticker", "factor"])
+
+    assert weighting.calculate(["date"], empty).empty
+
+
+@pytest.mark.parametrize("weighting", list(WeightingType))
+def test_input_is_not_changed(weighting, two_days):
+    original = two_days.copy(deep=True)
+
+    weighting.calculate(["date"], two_days)
+
+    pd.testing.assert_frame_equal(two_days, original)

@@ -39,37 +39,41 @@ class RegressionCompositeFactor(CompositeFactor):
         self._fit_intercept = fit_intercept
 
     def calculate(self, data: DataFrame) -> DataFrame:
-        """Fit on trailing dates and score the next four-date block."""
+        """Refit once a year and score through the last date.
+
+        Each block is one year of dates (`timeframe.periods_per_year`, e.g. 4 for quarters). The model is
+        fit on the `factor_memory` dates before the block and scores every row in it; the last block
+        may be shorter. A block whose window has fewer than `max(min_periods_buffer, features +
+        intercept)` rows is skipped."""
         unique_dates = list(data["date"].drop_duplicates().sort_values().reset_index(drop=True))
         cols_to_drop = [col for col in ["ticker", "date", "return"] if col in data.columns]
         feature_cols = [c for c in data.columns if c not in cols_to_drop]
+        block = self.timeframe.periods_per_year
+        minimum_rows = max(
+            self._min_periods_buffer,
+            len(feature_cols) + int(self._fit_intercept),
+        )
         results = []
-        for i in range(self.factor_memory,len(unique_dates)-4,4):
+        for i in range(self.factor_memory, len(unique_dates), block):
             current_date = unique_dates[i]
-            max_date = unique_dates[i+4]
             min_date = unique_dates[i-self.factor_memory]
             window = data[(data["date"] < current_date) & (data["date"] >= min_date)]
-            current_rows = data[(data["date"] >= current_date) & (data["date"] < max_date)].copy().reset_index(drop=True)
-            minimum_rows = max(
-                self._min_periods_buffer,
-                len(feature_cols) + int(self._fit_intercept),
-            )
-            if len(window) >= minimum_rows and not current_rows.empty:
-                model = LinearRegression(fit_intercept=self._fit_intercept)
-                features = window[feature_cols]
-                score_features = current_rows[feature_cols]
-                if self._standardize:
-                    scaler = StandardScaler()
-                    features = scaler.fit_transform(features)
-                    score_features = scaler.transform(score_features)
-                model.fit(features, window["return"])
-                current_rows["factor"] = model.predict(score_features)
-                results.append(current_rows[["date","ticker","factor"]])
-            else:
-                raise ValueError(
-                    "not enough observations for regression window: "
-                    f"required {minimum_rows}, found {len(window)}"
-                )
+            in_block = data["date"] >= current_date
+            if i + block < len(unique_dates):
+                in_block &= data["date"] < unique_dates[i + block]
+            current_rows = data[in_block].copy().reset_index(drop=True)
+            if len(window) < minimum_rows or current_rows.empty:
+                continue
+            model = LinearRegression(fit_intercept=self._fit_intercept)
+            features = window[feature_cols]
+            score_features = current_rows[feature_cols]
+            if self._standardize:
+                scaler = StandardScaler()
+                features = scaler.fit_transform(features)
+                score_features = scaler.transform(score_features)
+            model.fit(features, window["return"])
+            current_rows["factor"] = model.predict(score_features)
+            results.append(current_rows[["date","ticker","factor"]])
 
         if not results:
             return pd.DataFrame(columns=["date", "ticker", "factor"])

@@ -82,10 +82,15 @@ class MetricStrategy(ABC):
 
     @staticmethod
     def _portfolio_returns(data: pd.DataFrame) -> pd.Series:
-        """Convert asset prices and weights into one portfolio return per date."""
+        """Convert asset prices and weights into one portfolio return per date.
+
+        Each ticker's return into a date is earned on the weight it held on its previous row, so a
+        weight set on a date only earns from the next move (no look-ahead). A ticker's first row
+        earns nothing."""
         df = data.copy()
         df["asset_return"] = df.groupby("ticker")["price"].pct_change()
-        df["weighted_return"] = df["asset_return"].fillna(0.0) * df["weight"]
+        held_weight = df.groupby("ticker")["weight"].shift(1)
+        df["weighted_return"] = df["asset_return"].fillna(0.0) * held_weight.fillna(0.0)
         return df.groupby("date")["weighted_return"].sum().sort_index()
 
     @staticmethod

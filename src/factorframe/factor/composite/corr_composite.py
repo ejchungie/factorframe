@@ -12,6 +12,8 @@ class CorrCompositeFactor(CompositeFactor):
         super().__init__(timeframe, delay, memory)
 
     def safe_corr(self,x, y, min_periods):
+        """The correlation of x and y over rows where both have values; 0.0 when there are fewer than
+        min_periods rows, either side has no variance, or |corr| < 0.0005."""
         df = pd.concat([x, y], axis=1).dropna()
 
         # Not enough observations

@@ -1,92 +1,110 @@
-import pytest
-import pandas as pd
-import numpy as np
 from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+
 from factorframe.metric.metric import MetricType, Metrics
 
+
 @pytest.fixture
-def static_portfolio_data():
-    """
-    Generates a 3-day history for two assets with predictable returns.
-    Asset A moves: $100 -> $110 (10%) -> $121 (10%)
-    Asset B moves: $100 -> $90 (-10%) -> $81 (-10%)
-    Weighted 50/50, the daily portfolio return will be exactly 0.0% everyday.
-    """
+def flat_portfolio():
+    """A rises 10% a day, B falls 10% a day; held 50/50 the portfolio return is 0 every day."""
     return pd.DataFrame({
-        "date": [
-            date(2026, 1, 1), date(2026, 1, 1),
-            date(2026, 1, 2), date(2026, 1, 2),
-            date(2026, 1, 3), date(2026, 1, 3),
-        ],
-        "ticker": ["A", "B", "A", "B", "A", "B"],
+        "date": [date(2026, 1, d) for d in (1, 1, 2, 2, 3, 3)],
+        "ticker": ["A", "B"] * 3,
         "price": [100.0, 100.0, 110.0, 90.0, 121.0, 81.0],
-        "weight": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
+        "weight": [0.5] * 6,
     })
 
 
-def test_performance_metrics_math(static_portfolio_data):
-    """
-    Verifies metric engine math on flat portfolio results.
-    A net-zero portfolio should yield 0 total return, 0 volatility, and 0 drawdown.
-    """
-    total_return = Metrics(MetricType.TOTAL_RETURN).calculate(static_portfolio_data)
-    volatility = Metrics(MetricType.ANNUALIZED_VOLATILITY).calculate(static_portfolio_data)
-    sharpe = Metrics(MetricType.SHARPE_RATIO).calculate(static_portfolio_data)
-    max_drawdown = Metrics(MetricType.MAX_DRAWDOWN).calculate(static_portfolio_data)
-
-    assert np.isclose(total_return, 0.0)
-    assert np.isclose(volatility, 0.0)
-    assert np.isclose(sharpe, 0.0)
-    assert np.isclose(max_drawdown, 0.0)
+@pytest.fixture
+def rise_then_fall():
+    """One stock fully held: 100 -> 120 -> 90 -> 99."""
+    return pd.DataFrame({
+        "date": [date(2026, 1, d) for d in (1, 2, 3, 4)],
+        "ticker": ["A"] * 4,
+        "price": [100.0, 120.0, 90.0, 99.0],
+        "weight": [1.0] * 4,
+    })
 
 
-def test_metric_type_selects_strategy(static_portfolio_data):
-    """The enum-backed strategy API supports named metric selection."""
-    results = [
-        metric_type.create().calculate(static_portfolio_data)
-        for metric_type in MetricType
-    ]
-
-    assert len(results) == 10
-    assert all(isinstance(result, (float, pd.Series)) for result in results)
+@pytest.mark.parametrize("metric", [
+    MetricType.TOTAL_RETURN, MetricType.ANNUALIZED_VOLATILITY, MetricType.SHARPE_RATIO, MetricType.MAX_DRAWDOWN,
+])
+def test_flat_portfolio_scores_zero(metric, flat_portfolio):
+    assert Metrics(metric).calculate(flat_portfolio) == pytest.approx(0.0)
 
 
-def test_ticker_metrics_are_single_metric_series(static_portfolio_data):
-    """Ticker strategies return one named metric for each ticker."""
-    total_returns = Metrics(MetricType.TICKER_TOTAL_RETURN).calculate(
-        static_portfolio_data
-    )
-    volatility = Metrics(MetricType.TICKER_ANNUALIZED_VOLATILITY).calculate(
-        static_portfolio_data
-    )
-    max_drawdown = Metrics(MetricType.TICKER_MAX_DRAWDOWN).calculate(
-        static_portfolio_data
-    )
-    average_weight = Metrics(MetricType.TICKER_AVERAGE_WEIGHT).calculate(
-        static_portfolio_data
-    )
-
-    assert np.isclose(total_returns["A"], 0.21)
-    assert np.isclose(total_returns["B"], -0.19)
-    assert np.isclose(volatility["A"], 0.0)
-    assert np.isclose(volatility["B"], 0.0)
-    assert np.isclose(max_drawdown["A"], 0.0)
-    assert np.isclose(max_drawdown["B"], -0.19)
-    assert np.isclose(average_weight["A"], 0.5)
-    assert np.isclose(average_weight["B"], 0.5)
-
-
-def test_drawdown_calculation():
-    """Forces an explicit drawdown event to check peak-to-trough math."""
-    # Portfolio peaks at $100, drops to $80 (-20% drawdown), recovers to $90
+def test_a_weight_earns_from_the_next_move_only():
+    """B is bought on day 2 (weight 0 -> 1) and A sold; day 2's moves were earned on day 1's weights."""
     data = pd.DataFrame({
-        "date": [date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 3)],
-        "ticker": ["A", "A", "A"],
-        "price": [100.0, 80.0, 90.0],
-        "weight": [1.0, 1.0, 1.0]
+        "date": [date(2026, 1, d) for d in (1, 1, 2, 2, 3, 3)],
+        "ticker": ["A", "B"] * 3,
+        "price": [100.0, 100.0, 110.0, 150.0, 110.0, 165.0],
+        "weight": [1.0, 0.0, 0.0, 1.0, 0.0, 1.0],
     })
-    
-    metrics = Metrics(MetricType.MAX_DRAWDOWN).calculate(data)
-    
-    # Max drawdown from 100 to 80 is exactly -20%
-    assert np.isclose(metrics, -0.20)
+
+    # day 2: A's +10% on weight 1; day 3: B's +10% on weight 1. B's +50% on day 2 was not held.
+    assert Metrics(MetricType.TOTAL_RETURN).calculate(data) == pytest.approx(1.1 * 1.1 - 1)
+
+
+def test_total_return(rise_then_fall):
+    assert Metrics(MetricType.TOTAL_RETURN).calculate(rise_then_fall) == pytest.approx(-0.01)
+
+
+def test_max_drawdown(rise_then_fall):
+    assert Metrics(MetricType.MAX_DRAWDOWN).calculate(rise_then_fall) == pytest.approx(-0.25)
+
+
+def test_volatility_is_annualized(rise_then_fall):
+    returns = pd.Series([0.2, -0.25, 0.1])
+
+    assert Metrics(MetricType.ANNUALIZED_VOLATILITY, periods_per_year=4).calculate(rise_then_fall) == \
+        pytest.approx(returns.std() * 2)
+
+
+def test_sharpe_subtracts_the_risk_free_rate(rise_then_fall):
+    returns = pd.Series([0.2, -0.25, 0.1])
+    expected = (returns - 0.04 / 4).mean() / returns.std() * 2
+
+    assert Metrics(MetricType.SHARPE_RATIO, risk_free_rate=0.04, periods_per_year=4).calculate(rise_then_fall) == \
+        pytest.approx(expected)
+
+
+def test_ticker_metrics_return_one_value_per_ticker(flat_portfolio):
+    total = Metrics(MetricType.TICKER_TOTAL_RETURN).calculate(flat_portfolio)
+    drawdown = Metrics(MetricType.TICKER_MAX_DRAWDOWN).calculate(flat_portfolio)
+    weight = Metrics(MetricType.TICKER_AVERAGE_WEIGHT).calculate(flat_portfolio)
+    average = Metrics(MetricType.TICKER_AVERAGE_RETURN).calculate(flat_portfolio)
+
+    assert total.to_dict() == pytest.approx({"A": 0.21, "B": -0.19})
+    assert drawdown.to_dict() == pytest.approx({"A": 0.0, "B": -0.19})
+    assert weight.to_dict() == {"A": 0.5, "B": 0.5}
+    assert average.to_dict() == pytest.approx({"A": 0.1, "B": -0.1})
+
+
+def test_ticker_volatility_and_sharpe_are_zero_for_steady_returns(flat_portfolio):
+    volatility = Metrics(MetricType.TICKER_ANNUALIZED_VOLATILITY).calculate(flat_portfolio)
+    sharpe = Metrics(MetricType.TICKER_SHARPE_RATIO).calculate(flat_portfolio)
+
+    assert np.allclose(volatility.to_numpy(), 0.0)
+    assert np.allclose(sharpe.to_numpy(), 0.0)
+
+
+def test_every_metric_type_runs(flat_portfolio):
+    assert len([metric.create().calculate(flat_portfolio) for metric in MetricType]) == len(MetricType)
+
+
+def test_metric_type_can_be_named_by_value(flat_portfolio):
+    assert Metrics("total_return").metric_type is MetricType.TOTAL_RETURN
+
+
+def test_unknown_metric_is_rejected():
+    with pytest.raises(ValueError):
+        Metrics("alpha")
+
+
+def test_input_must_have_positive_prices(flat_portfolio):
+    with pytest.raises(Exception):
+        Metrics(MetricType.TOTAL_RETURN).calculate(flat_portfolio.assign(price=0.0))
