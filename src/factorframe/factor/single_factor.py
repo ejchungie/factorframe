@@ -3,7 +3,7 @@ from abc import ABC, abstractmethod
 from pandas import DataFrame
 import pandera.pandas as pa
 from factorframe.factor.base_factor import BaseFactor
-from factorframe.data_definitions.financials import FinancialsDataSchema
+from factorframe.definitions.financials import FinancialsDataSchema
 from factorframe.factor.factor_schema import FactorSchema
 class SingleFactor(BaseFactor,ABC):
     """Subclass it: set name, timeframe, factor_delay and factor_memory, and write factor_calculations.
@@ -11,7 +11,6 @@ class SingleFactor(BaseFactor,ABC):
     calculate() validates the input against dependency_schema (FinancialsDataSchema unless
     overridden), sorts by ticker and date, applies factor_shift, then calls factor_calculations."""
 
-        
     @property
     @abstractmethod
     def name(self) -> str:

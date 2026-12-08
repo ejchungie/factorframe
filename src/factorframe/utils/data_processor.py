@@ -1,7 +1,9 @@
 """DataProcessor: date helpers (UTC days, calendar columns) and a merge that cannot multiply rows."""
 from typing import List, Literal, Optional
 import pandas as pd
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+
+from factorframe.utils.timeframe import TimeFrame
 
 class DataProcessor:
     """
@@ -10,7 +12,7 @@ class DataProcessor:
     """
     
     @staticmethod
-    def last_market_date() -> datetime.date:
+    def last_market_date() -> date:
         """Today's UTC date, moved back to Friday on weekends (holidays are not handled)."""
         date = datetime.now(timezone.utc).date()
 
@@ -33,8 +35,11 @@ class DataProcessor:
     @staticmethod
     def extract_calendar_horizons(df: pd.DataFrame, date_column: str = "date") -> pd.DataFrame:
         """
-        Extracts categorical period codes (Week, Month, Quarter, Year) from a date column.
-        Useful for building dynamic multi-timeframe backtest rebalancing loops.
+        Adds integer calendar columns from a date column: ISO `week` with its ISO year (`iso_year`),
+        `month`, `quarter` and calendar `year`. Returns a copy.
+
+        A week near New Year can belong to the other calendar year (31 Dec 2024 is ISO week 1 of
+        2025), so weeks are paired with `iso_year`, not `year`.
         """
         if date_column not in df.columns:
             raise ValueError(f"Target column '{date_column}' not found in DataFrame.")
@@ -43,9 +48,10 @@ class DataProcessor:
         # Ensure working column format is a recognized pandas timestamp structure
         timestamps = pd.to_datetime(result[date_column])
 
-        # Extract period intervals using standardized financial tracking frequencies
-         # Extract native integers instead of string periods
-        result["week"] = timestamps.dt.isocalendar().week.astype(int)
+        # Extract native integers instead of string periods
+        iso = timestamps.dt.isocalendar()
+        result["iso_year"] = iso.year.astype(int)
+        result["week"] = iso.week.astype(int)
         result["month"] = timestamps.dt.month.astype(int)
         result["quarter"] = timestamps.dt.quarter.astype(int)
         result["year"] = timestamps.dt.year.astype(int)
@@ -60,10 +66,9 @@ class DataProcessor:
         how: Literal["left", "right", "inner", "outer"] = "left"
     ) -> pd.DataFrame:
         """
-        Executes an assertive merge operation across two matrix horizons using a high-performance 
-        sorted MultiIndex join.
-        
-        Guarantees that merging data sets won't cause row explosion (e.g., unintended cartesian products).
+        Joins right_df onto left_df on `on` with a sorted MultiIndex join.
+
+        Cannot multiply rows: raises ValueError if right_df has the same key more than once.
         If duplicate columns (outside of the join keys) exist, only the columns from the left_df are preserved.
         """
         # 1. Defensive boundary checks to confirm target join parameters exist
@@ -87,9 +92,30 @@ class DataProcessor:
         # Setting and sorting the MultiIndex avoids expensive hash table generations
         left_indexed = left_df.set_index(on).sort_index()
         right_indexed = right_df_filtered.set_index(on).sort_index()
+        if not right_indexed.index.is_unique:
+            repeated = right_indexed.index[right_indexed.index.duplicated()].unique()
+            raise ValueError(
+                f"right DataFrame has {len(repeated)} repeated key(s) on {on}, e.g. {repeated[0]}; "
+                "the merge would multiply rows"
+            )
 
         # Join on the index and restore the join keys back to columns
         return left_indexed.join(right_indexed, how=how).reset_index()
+
+    @staticmethod
+    def period_columns(timeframe: TimeFrame) -> list[str]:
+        """The columns that name one period of this timeframe: the date itself, the year, ISO year + week,
+        or year + month / quarter. Weeks use the ISO year so a week never straddles two keys."""
+        if timeframe in (TimeFrame.DATE, TimeFrame.YEAR):
+            return [timeframe.column]
+        if timeframe is TimeFrame.WEEK:
+            return ["iso_year", "week"]
+        return ["year", timeframe.column]
+
+    @staticmethod
+    def merge_keys(timeframe: TimeFrame) -> list[str]:
+        """The columns two frames join on at this timeframe: its period columns plus the ticker."""
+        return [*DataProcessor.period_columns(timeframe), "ticker"]
 
     @staticmethod
     def choose_merge_timeframe(
@@ -97,70 +123,34 @@ class DataProcessor:
         right_df: pd.DataFrame,
         date_column: str = "date",
         wiggle_room: float = 0.20,
-    ) -> tuple[str, list[str]]:
+    ) -> tuple[TimeFrame, list[str]]:
         """
-        Select a merge timeframe based on observed records per year.
+        Select a merge timeframe based on observed dates per year.
 
-        Starts at week and allows wiggle_room around expected annual
-        observation counts to accommodate missing trading days or records.
+        A timeframe fits when the sparser frame's distinct dates per year fall within
+        `wiggle_room` of its `periods_per_year`, to allow for missing days or records.
+        Dates are counted once however many tickers share them.
+        Checks week first, then date, month, quarter; falls back to year.
 
         Returns
         -------
-        tuple[str, list[str]]
+        tuple[TimeFrame, list[str]]
             Selected timeframe and its merge keys.
         """
-        timeframe_map = {
-            "year": 1,
-            "quarter": 4,
-            "month": 12,
-            "week": 52,
-            "date": 252,
-        }
-
-        left = DataProcessor.extract_calendar_horizons(
-            left_df, date_column
-        )
-        right = DataProcessor.extract_calendar_horizons(
-            right_df, date_column
-        )
-
-        # Estimate annual observation frequency for each DataFrame.
         def observations_per_year(df: pd.DataFrame) -> float:
             if df.empty:
                 return 0.0
+            years = DataProcessor.extract_calendar_horizons(df, date_column)["year"].nunique()
+            return df[date_column].nunique() / max(years, 1)
 
-            years = df["year"].nunique()
-            return len(df) / max(years, 1)
+        # The less frequent dataset sets the shared granularity.
+        frequency = min(observations_per_year(left_df), observations_per_year(right_df))
 
-        left_frequency = observations_per_year(left)
-        right_frequency = observations_per_year(right)
-
-        # Use the less frequent dataset to determine the shared granularity.
-        frequency = min(left_frequency, right_frequency)
-
-        # Test from weekly to daily, then fall back to coarser intervals.
-        candidates = ["week", "date", "month", "quarter", "year"]
-
-        selected = "year"
-
-        for timeframe in candidates:
-            expected = timeframe_map[timeframe]
-            lower = expected * (1 - wiggle_room)
-            upper = expected * (1 + wiggle_room)
-
-            if lower <= frequency <= upper:
+        selected = TimeFrame.YEAR
+        for timeframe in (TimeFrame.WEEK, TimeFrame.DATE, TimeFrame.MONTH, TimeFrame.QUARTER):
+            expected = timeframe.periods_per_year
+            if expected * (1 - wiggle_room) <= frequency <= expected * (1 + wiggle_room):
                 selected = timeframe
                 break
 
-        if selected == "week":
-            keys = ["year", "week", "ticker"]
-        elif selected == "date":
-            keys = ["date", "ticker"]
-        elif selected == "month":
-            keys = ["year", "month", "ticker"]
-        elif selected == "quarter":
-            keys = ["year", "quarter", "ticker"]
-        else:
-            keys = ["year", "ticker"]
-
-        return selected, keys
+        return selected, DataProcessor.merge_keys(selected)

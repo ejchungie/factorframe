@@ -5,7 +5,7 @@ import pandera.pandas as pa
 from pandera.typing import Series
 from factorframe.utils.timeframe import TimeFrame
 from factorframe.portfolio.weighting import WeightingType
-from factorframe.portfolio.allocation_type import AllocationType
+from factorframe.portfolio.allocations import AllocationType
 
 class PortfolioSchema(pa.DataFrameModel):
     """A portfolio's output: date, ticker, weight; no other columns."""

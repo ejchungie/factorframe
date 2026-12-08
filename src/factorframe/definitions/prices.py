@@ -1,9 +1,6 @@
 """PriceDataSchema: daily prices, one row per date and ticker (date in UTC, price > 0, volume >= 0)."""
 import pandas as pd
 import pandera.pandas as pa
-from pandera.typing import Series
-
-
 
 PriceDataSchema = pa.DataFrameSchema(
     columns={
@@ -15,6 +12,6 @@ PriceDataSchema = pa.DataFrameSchema(
         "price": pa.Column(pa.Float, pa.Check.gt(0)),
         "volume": pa.Column(pa.Int64, pa.Check.ge(0)),
     },
-    unique_column_names=["date", "ticker"],
+    unique=["date", "ticker"],
     coerce=True,
 )

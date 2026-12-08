@@ -4,7 +4,7 @@ from factorframe.utils.data_processor import DataProcessor as dp
 from factorframe.utils.timeframe import TimeFrame
 from factorframe.portfolio.weighting import WeightingType
 from factorframe.portfolio.base_portfolio import BasePortfolio, PortfolioSchema
-from factorframe.portfolio.allocation_type import AllocationType
+from factorframe.portfolio.allocations import AllocationType
 
 class FactorPortfolio(BasePortfolio):
     """
@@ -38,15 +38,18 @@ class FactorPortfolio(BasePortfolio):
         return self._allocation
     
     def _weight_groups(self) -> list:
-        """A rebalance period: the same year + timeframe that Backtest joins on, not the exact date,
-        so a stock whose first trading day in the period is late is not weighted on its own."""
+        """The columns that share one set of weights: the timeframe's period columns
+        (DataProcessor.period_columns: e.g. year + quarter, or ISO year + week; the rebalance period,
+        not the exact date, so a stock whose first trading day in the period is late is not weighted
+        on its own), plus the allocation's own columns."""
         others = [col for col in self._allocation.columns if col != "date"]
-        return ["year", self._timeframe.value, *others]
+        return [*dp.period_columns(self._timeframe), *others]
 
     def calculate(self, data:DataFrame) -> DataFrame:
         """Factor rows (date, ticker, factor [, group]) to weights per period and allocation group.
 
-        Returns PortfolioSchema rows. If the result fails the schema, prints the error and returns None."""
+        Adds the calendar columns, weights each group, then keeps date, ticker and weight and drops rows
+        with empty values. Returns PortfolioSchema rows; raises pandera's SchemaError if they don't fit."""
         result = self.weighting.calculate(
             self._weight_groups(), dp.extract_calendar_horizons(data)
         )
